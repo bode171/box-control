@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' blob: data:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Box Control</title>
+<meta name="description" content="Zeigt, wie viel Prozent vom Eishockeytor der Goalie abdeckt.">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Box Control">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="home">
+  <div class="brand">
+    <img src="icons/icon-192.png" alt="" width="84" height="84">
+    <div><h1>Box Control</h1><p>Wie viel vom Tor deckt der Goalie ab?</p></div>
+  </div>
+  <div class="actions">
+    <button id="openMedia" class="primary big">Foto oder Video laden</button>
+    <button id="openProjects" class="big">Meine Projekte</button>
+    <div class="pair"><button id="importBtn">Projekt importieren</button><button id="helpBtn">So geht’s</button></div>
+    <button id="transferBtn" hidden>Video vom iPhone auf den PC holen</button>
+  </div>
+  <p class="tip"><b>Tipp:</b> Kamera direkt hinter den Puck stellen, knapp über dem Eis. Die Werte sind Schätzungen aus Kamerasicht.</p>
+  <p class="foot">Version <span class="ver"></span> · Fotos und Videos bleiben auf deinem Gerät</p>
+</main>
+
+<main id="editor" hidden>
+  <header>
+    <button id="goHome" class="icon" aria-label="Zur Startseite"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7M6 10v10h12V10"/></svg></button>
+    <nav id="steps" aria-label="Schritte"></nav>
+    <div id="title"></div>
+    <button id="undo" class="icon" aria-label="Rückgängig"><svg viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12h-3"/></svg></button>
+    <button id="redo" class="icon" aria-label="Wiederholen"><svg viewBox="0 0 24 24"><path d="m15 5 5 5-5 5M20 10H10a6 6 0 0 0 0 12h3"/></svg></button>
+    <button id="menu" class="icon" aria-label="Menü"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </header>
+  <div id="stage">
+    <canvas id="cv" aria-label="Bild mit Markierungen"></canvas>
+    <div id="zoom"><button id="zOut" class="icon" aria-label="Verkleinern">−</button><button id="zFit" class="icon" aria-label="Ganzes Bild oder Tor">⤢</button><button id="zIn" class="icon" aria-label="Vergrößern">+</button></div>
+  </div>
+  <div id="bar">
+    <div class="keys">
+      <button id="prevKey" class="icon" aria-label="Vorherige Markierung"><svg viewBox="0 0 24 24"><path d="M5 5v14M19 5 9 12l10 7z"/></svg></button>
+      <button id="prevF" class="icon" aria-label="Ein Bild zurück"><svg viewBox="0 0 24 24"><path d="m15 5-8 7 8 7"/></svg></button>
+      <button id="play" class="icon play" aria-label="Abspielen"></button>
+      <button id="nextF" class="icon" aria-label="Ein Bild vor"><svg viewBox="0 0 24 24"><path d="m9 5 8 7-8 7"/></svg></button>
+      <button id="nextKey" class="icon" aria-label="Nächste Markierung"><svg viewBox="0 0 24 24"><path d="M19 5v14M5 5l10 7-10 7z"/></svg></button>
+    </div>
+    <div class="track"><div id="dots"></div><input id="seek" type="range" min="0" max="1" step="any" value="0" aria-label="Stelle im Video"></div>
+    <output id="clock"></output>
+  </div>
+  <aside id="panel">
+    <div id="total"><div class="cov"><small>Abgedeckt</small><b id="cov">–</b></div><div class="opn"><small>Offen</small><b id="opn">–</b></div></div>
+    <div id="zones"></div>
+    <p id="hint" role="status"></p>
+    <div id="tools"></div>
+    <p class="note">Schätzung aus Kamerasicht · v<span class="ver"></span></p>
+  </aside>
+</main>
+
+<div id="vidbox"><video id="video" muted playsinline preload="auto"></video></div>
+<div id="busy" hidden><span>Wird geladen …</span></div>
+<div id="toast" role="status" hidden></div>
+<dialog id="dlg"></dialog>
+<input id="fMedia" type="file" accept="image/*,video/*,.mov,.mp4,.m4v,.webm" hidden>
+<input id="fVideo" type="file" accept="video/*,.mov,.mp4,.m4v,.webm" hidden>
+<input id="fProject" type="file" accept=".json,application/json" hidden>
+<noscript>Diese App braucht JavaScript.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
