@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Box Control</title>
 <meta name="description" content="Zeigt, wie viel Prozent vom Eishockeytor der Goalie abdeckt.">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#383d43">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Box Control">
@@ -18,10 +18,8 @@
 </head>
 <body>
 <main id="home">
-  <div class="brand">
-    <img src="icons/icon-192.png" alt="" width="84" height="84">
-    <div><h1>Box Control</h1><p>Wie viel vom Tor deckt der Goalie ab?</p></div>
-  </div>
+  <img class="art" src="icons/goal.webp" alt="">
+  <div class="brand"><h1>Box Control</h1><p>Wie viel vom Tor deckt der Goalie ab?</p></div>
   <div class="actions">
     <button id="openMedia" class="primary big">Foto oder Video laden</button>
     <button id="openProjects" class="big">Meine Projekte</button>
@@ -36,6 +34,11 @@
   <header>
     <button id="goHome" class="icon" aria-label="Zur Startseite"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7M6 10v10h12V10"/></svg></button>
     <nav id="steps" aria-label="Schritte"></nav>
+    <nav id="review" aria-label="Stellen prüfen" hidden>
+      <button id="revPrev" class="icon" aria-label="Vorherige Stelle"><svg viewBox="0 0 24 24"><path d="m15 5-8 7 8 7"/></svg></button>
+      <div><b id="revText"></b><span id="revMarks"></span></div>
+      <button id="revNext" class="icon" aria-label="Nächste Stelle"><svg viewBox="0 0 24 24"><path d="m9 5 8 7-8 7"/></svg></button>
+    </nav>
     <div id="title"></div>
     <button id="undo" class="icon" aria-label="Rückgängig"><svg viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 0 12h-3"/></svg></button>
     <button id="redo" class="icon" aria-label="Wiederholen"><svg viewBox="0 0 24 24"><path d="m15 5 5 5-5 5M20 10H10a6 6 0 0 0 0 12h3"/></svg></button>
@@ -65,7 +68,7 @@
   </aside>
 </main>
 
-<div id="vidbox"><video id="video" muted playsinline preload="auto"></video></div>
+<div id="vidbox"><video id="video" muted playsinline preload="auto"></video><video id="twin" muted playsinline preload="auto"></video></div>
 <div id="busy" hidden><span>Wird geladen …</span></div>
 <div id="toast" role="status" hidden></div>
 <dialog id="dlg"></dialog>

@@ -1,6 +1,7 @@
 // Projektmodell: ein Projekt hat ein Medium und beliebig viele markierte Bilder ("frames").
 // project.track: von der KI verfolgte Bilder { step, frames: [{ t, corners, goalie, holes, five, low }] }, nach Zeit sortiert
 // und nie verändert, nur ersetzt. Markierungen von Hand haben immer Vorrang.
+// project.redo: Zeiten verbesserter Bilder, deren Umgebung die KI noch neu rechnen muss.
 // Offen für später: project.events nimmt Live-Tagging auf (v1.2).
 import { APP_VERSION } from './config.js';
 import { defaultZones, interpolateMarks, isValidNet } from './geometry.js';
@@ -10,7 +11,7 @@ export const SCHEMA = 1;
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 export function newProject(name, media) {
-  return { id: uid(), name, created: Date.now(), updated: Date.now(), media, frames: [], track: null, events: [], settings: { withBlade: true } };
+  return { id: uid(), name, created: Date.now(), updated: Date.now(), media, frames: [], track: null, redo: [], events: [], settings: { withBlade: true } };
 }
 export function newFrame(t, image = null) {
   return { id: uid(), t, image, corners: [], puck: null, goalie: null, blade: null, holes: [], zones: defaultZones() };
@@ -130,6 +131,7 @@ export function importProject(text) {
       five: f.five ? { lt: num(f.five.lt, 0, 1), lb: num(f.five.lb, 0, 1), rt: num(f.five.rt, 0, 1), rb: num(f.five.rb, 0, 1) } : bad() })).sort((a, b) => a.t - b.t);
     p.track = fr.length ? { step: num(s.track.step, 0.001, 10), frames: fr } : null;
   }
+  p.redo = Array.isArray(s.redo) ? arr(s.redo, 5000).map(t => num(t, 0)) : [];
   if (m.kind === 'image' && !(p.frames[0] && p.frames[0].image)) bad();
   return p;
 }

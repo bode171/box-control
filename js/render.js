@@ -1,6 +1,6 @@
 // Zeichnet Bild und Overlay. Gleiche Funktion für Bühne, Lupe und PNG-Export.
 import { NET_W, NET_H, ZONES, netTransforms, project, fiveBounds } from './geometry.js';
-export const COLORS = { orange: '#ff7a1a', blue: '#38a3ff', green: '#35e07f', red: '#ff5964' };
+export const COLORS = { orange: '#ff8126', blue: '#1fe0ff', green: '#3dff8f', red: '#ff4d62' };
 export const ZONE_NAMES = { ul: 'Oben links', ur: 'Oben rechts', ll: 'Unten links', five: '5-Hole', lr: 'Unten rechts' };
 export const pct = v => v.toFixed(1).replace('.', ',') + ' %';
 const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';

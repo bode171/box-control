@@ -5,15 +5,21 @@ import * as M from './model.js';
 import * as store from './store.js';
 import * as media from './media.js';
 import * as ki from './ki.js';
+import * as Q from './quality.js';
+import * as S from './stats.js';
+import * as V from './statview.js';
+import * as X from './export.js';
+import { nextJob, liveStep, liveTimes, liveRate } from './live.js';
 import { spread } from './mask.js';
 import { drawScene, zoneHandles, ZONE_NAMES, pct } from './render.js';
 
 const $ = id => document.getElementById(id);
-const cv = $('cv'), ctx = cv.getContext('2d'), video = $('video'), stage = $('stage');
+const cv = $('cv'), ctx = cv.getContext('2d'), video = $('video'), twin = $('twin'), stage = $('stage');
 const st = {
   project: null, frameId: null, mode: 'watch', step: 'net', target: 'goalie', method: 'points', sel: null,
-  time: 0, videoReady: false, still: null, view: { s: 1, x: 0, y: 0 }, fitted: true, undo: [], redo: [], path: null, lens: null, speed: 1,
+  time: 0, videoReady: false, still: null, view: { s: 1, x: 0, y: 0 }, fitted: true, undo: [], redo: [], path: null, lens: null, speed: 1, follow: false, live: null, slowed: false,
   taps: null, run: null,                              // KI: gesetzte Tipps, laufende Analyse
+  review: null, markStart: null,                      // Stellen prüfen { list, i }; Stand vor dem Markieren
 };
 let kiReady = false; ki.installed().then(v => { kiReady = v; });
 const isVideo = () => st.project.media.kind === 'video';
@@ -32,7 +38,7 @@ function dialog(title, content, buttons = [['Schließen', null, 'primary']]) {
   if (d.open) d.close();
   const bs = buttons.map(([label, fn, cls]) => btn(label, () => { d.close(); if (fn) fn(); }, cls || ''));
   d.replaceChildren(el('h2', { textContent: title }), ...[].concat(content), el('div', { className: 'btns' }, ...bs));
-  d.showModal(); d.scrollTop = 0;
+  d.className = ''; d.showModal(); d.scrollTop = 0;
 }
 const p = text => el('p', { textContent: text });
 const items = (tag, list) => el(tag, {}, ...list.map(t => el('li', { textContent: t })));
@@ -65,7 +71,7 @@ function transferHelp() {
 function help() {
   dialog('So geht’s', [
     items('ol', ['Foto oder Video laden. Beim Video zur passenden Stelle gehen und „Bild markieren“ drücken.', 'Tor: die 4 Ecken antippen, an der Innenkante der Pfosten.', 'Puck antippen.', 'Goalie: „KI“ drücken und grob über Maske, Trikot und beide Schoner malen. Die App zeichnet den Umriss. Oder selbst Punkte setzen oder frei zeichnen, samt Ausrüstung. Lücken als „Loch“ markieren.', 'Fertig: Grün ist abgedeckt, Rot ist offen.']),
-    items('ul', ['Ganzes Video: Ein Bild markieren, dann „Video analysieren“. Die KI verfolgt Goalie und Tor. Rote Stellen in der Zeitleiste sind unsicher: ansehen und mit „Bild markieren“ verbessern.', 'KI-Umriss verbessern: Fehlt etwas, dort tippen. Ist zu viel dabei, in die grüne Fläche tippen, die weg soll.', 'Was ein Spieler oder Schläger vor dem Goalie verdeckt, erkennt die KI nicht als Goalie. Solche Bilder zeigen zu viel offen.', 'Ohne KI: Beim Video mehrere Bilder markieren. Dazwischen rechnet die App weiter und schreibt „geschätzt“ dazu.', 'Finger auflegen zeigt die Lupe, erst beim Loslassen wird der Punkt gesetzt. Zwei Finger zoomen und verschieben. Der Knopf ⤢ wechselt zwischen ganzem Bild und Tor.', 'Punkt ziehen = verschieben. Auf die Linie tippen = neuer Punkt. In den Umriss fassen und ziehen = alles verschieben.', 'Am PC: Mausrad zoomt, rechte Maustaste verschiebt, Leertaste spielt ab, Pfeiltasten springen ein Bild.']),
+    items('ul', ['Szene berechnen: Ein Bild markieren und die Länge der Szene wählen. Die KI verfolgt Goalie und Tor, danach läuft die Szene in jedem Tempo mit Werten. Das ist am genauesten.', '„Stellen prüfen“ zeigt die wichtigsten unsicheren Bilder. Oben steht, bei welcher Stelle du bist, mit den Pfeilen geht es vor und zurück. Stimmt der Umriss: „Passt so“. Sonst „Verbessern“ und „Übernehmen“. Am Ende einmal „Neu berechnen“.', '„Statistik“ zeigt Durchschnitt, besten und schwächsten Moment und die offenen Zonen. „Video speichern“ macht aus der Szene ein MP4 mit allen Werten.', 'Live abspielen: Das Video läuft langsam, die KI rechnet nebenher. Je langsamer das Tempo, desto genauer.', 'KI-Umriss verbessern: Fehlt etwas, dort tippen. Ist zu viel dabei, in die grüne Fläche tippen, die weg soll.', 'Schmale Streifen durch einen Schläger vor dem Goalie schließt die App. Steht ein Spieler breit davor, zeigt das Bild zu viel offen.', 'Ohne KI: Beim Video mehrere Bilder markieren. Dazwischen rechnet die App weiter und schreibt „geschätzt“ dazu.', 'Finger auflegen zeigt die Lupe, erst beim Loslassen wird der Punkt gesetzt. Zwei Finger zoomen und verschieben. Der Knopf ⤢ wechselt zwischen ganzem Bild und Tor.', 'Punkt ziehen = verschieben. Auf die Linie tippen = neuer Punkt. In den Umriss fassen und ziehen = alles verschieben.', 'Am PC: Mausrad zoomt, rechte Maustaste verschiebt, Leertaste spielt ab, Pfeiltasten springen ein Bild, [ und ] ändern das Tempo.']),
     p('Die Werte sind Schätzungen aus Kamerasicht. Am besten steht die Kamera direkt hinter dem Puck, knapp über dem Eis. Links und rechts gelten aus Sicht der Kamera.'),
     p('Alles bleibt auf diesem Gerät. Safari kann Daten löschen, wenn du die Seite länger nicht benutzt: App zum Home-Bildschirm hinzufügen und wichtige Projekte exportieren.'),
     p(`${APP_NAME}, Version ${APP_VERSION}`)]);
@@ -111,7 +117,7 @@ async function openMedia(file) {
 }
 
 async function enter(project, videoReady) {
-  Object.assign(st, { project, videoReady, time: 0, still: null, undo: [], redo: [], sel: null, path: null, taps: null, target: 'goalie', method: kiReady ? 'ki' : 'points', fitted: true, speed: 1 });
+  Object.assign(st, { project, videoReady, time: 0, still: null, undo: [], redo: [], sel: null, path: null, taps: null, target: 'goalie', method: kiReady ? 'ki' : 'points', fitted: true, follow: false, slowed: false, speed: 1, review: null, markStart: null });
   $('home').hidden = true; $('editor').hidden = false;
   if (project.media.kind === 'image') {
     st.frameId = project.frames[0].id; st.mode = 'mark';
@@ -128,9 +134,9 @@ async function loadStill(f) { st.still = f && f.image ? await media.loadImage(f.
 
 async function closeProject() {
   if (!st.project) return;
-  await stopRun();
+  await stopRun(); pause(); await liveDone;
   if (st.mode === 'mark' && isVideo()) finish(true);
-  pause(); await saveNow();
+  await saveNow(); if (twin.src) media.closeTwin(twin);
   if (video.src) { URL.revokeObjectURL(video.src); video.removeAttribute('src'); video.load(); }
   st.project = null; st.still = null; st.videoReady = false;
   $('editor').hidden = true; $('home').hidden = false;
@@ -206,7 +212,7 @@ function current() {
 }
 
 // ---------- Rückgängig ----------
-const snap = () => ({ frames: M.cloneFrames(st.project.frames), track: st.project.track, frameId: st.frameId });
+const snap = () => ({ frames: M.cloneFrames(st.project.frames), track: st.project.track, frameId: st.frameId, redo: st.project.redo || [] });
 function push(before) { st.undo.push(before); if (st.undo.length > 100) st.undo.shift(); st.redo = []; }
 function edit(fn) { const b = snap(); fn(); push(b); changed(); }
 function changed() {
@@ -215,9 +221,11 @@ function changed() {
   cache = null; saveSoon(); refresh();
 }
 async function travel(from, to) {
-  if (!from.length || gesture || st.run) return;
+  if (gesture || st.run) return;
+  if (st.live) pause();
+  if (!from.length) return;
   const s = from.pop(); to.push(snap());
-  st.project.frames = s.frames; st.project.track = s.track; st.sel = null; st.taps = null; cache = null;
+  st.project.frames = s.frames; st.project.track = s.track; st.project.redo = s.redo; st.sel = null; st.taps = null; cache = null;
   if (st.mode === 'mark' && isVideo()) {
     const f = s.frames.find(f => f.id === (st.project.frames.some(f => f.id === st.frameId) ? st.frameId : s.frameId));
     if (f) { st.frameId = f.id; if (Math.abs(f.t - st.time) > tol()) await showFrame(f); } else { st.mode = 'watch'; st.frameId = null; }
@@ -246,24 +254,27 @@ async function showFrame(f) {
 }
 let loopId = 0;
 async function play() {
-  if (!st.videoReady || st.playing || st.run) return;
+  if (!st.videoReady || st.playing || st.run || st.live) return;
   st.playing = true; refresh();
   const id = ++loopId;
   if (seeking) await seeking;
   if (id === loopId && (video.ended || st.time >= st.project.media.duration - 2 * tol() - 0.02)) await go(0);
   if (id !== loopId) return;                          // inzwischen wieder angehalten
-  video.playbackRate = st.speed;
+  video.playbackRate = st.speed; watchFrames(id);
+  try { await video.play(); } catch { if (id === loopId) pause(); }
+}
+function watchFrames(id) {
   const tick = (_, m) => {
     if (id !== loopId || !st.playing) return;
-    st.time = m ? m.mediaTime : video.currentTime; cache = null; refreshTime(); draw(); next();
+    st.time = m ? m.mediaTime : video.currentTime; cache = null; refreshTime(); followNet(); draw(); next();
   };
   const next = () => video.requestVideoFrameCallback ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(() => tick());
   next();
-  try { await video.play(); } catch { if (id === loopId) pause(); }
 }
+function halt() { st.playing = false; loopId++; video.pause(); if (st.live) endLive(); }
 function pause() {
   if (!st.playing) return;
-  st.playing = false; loopId++; video.pause(); cache = null;
+  halt(); cache = null;
   go(st.time + tol()).then(refresh); refresh();
 }
 video.addEventListener('ended', () => { if (st.playing) { st.time = st.project.media.duration; pause(); } });
@@ -278,6 +289,86 @@ function jumpKey(d) {
   if (f) showFrame(f).then(refresh); else toast(d > 0 ? 'Keine weitere Markierung danach' : 'Keine Markierung davor');
 }
 
+// ---------- Tempo ----------
+const SPEEDS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4], times = v => String(v).replace('.', ',') + '×';
+function setSpeed(v) {
+  st.speed = v; if (!st.live) video.playbackRate = v;
+  const s = $('tools').querySelector('.tempo select'); if (s) s.value = v;
+}
+const turnSpeed = d => setSpeed(SPEEDS[Math.min(SPEEDS.length - 1, Math.max(0, SPEEDS.indexOf(st.speed) + d))]);
+function tempoRow() {
+  const s = el('select', { ariaLabel: 'Tempo', onchange: () => setSpeed(+s.value) }, ...SPEEDS.map(v => el('option', { value: v, textContent: 'Tempo ' + times(v) }))); s.value = st.speed;
+  const b = (t, d, l) => { const x = btn(t, () => turnSpeed(d)); x.setAttribute('aria-label', l); return x; };
+  return el('div', { className: 'tempo' }, b('−', -1, 'Langsamer'), s, b('+', 1, 'Schneller'));
+}
+
+// ---------- Live ----------
+// Das Video läuft langsam, während die KI im zweiten, unsichtbaren Video vorausrechnet.
+let liveDone = Promise.resolve();
+const startLive = () => withKi(() => runLive().catch(fail));
+async function runLive() {
+  if (st.run || st.live || !st.videoReady || st.mode !== 'watch') return;
+  pause(); const pr = st.project, { fps, duration } = pr.media;
+  await liveDone; if (seeking) await seeking;
+  if (st.project !== pr || st.live || st.run || st.mode !== 'watch') return;
+  const first = nextJob(pr, st.time >= duration - 0.1 ? 0 : st.time, duration, fps); if (!first) return;
+  if (!st.slowed) { st.slowed = true; if (st.speed > 0.5) st.speed = 0.25; }     // beim ersten Mal von selbst langsam
+  const L = st.live = { stop: false, front: first.front, ready: first.done, step: 0.1, ms: 0, rate: 0, waiting: true, text: '', before: snap(), old: pr.track, timer: 0, lock: null };
+  const id = ++loopId; st.playing = true; refresh();
+  if (Math.abs(first.start - st.time) > tol()) { if (st.time < duration - 0.1 && st.time > tol()) toast('Live startet bei der Markierung.'); await go(first.start + tol()); }
+  if (L.stop) return;
+  if (st.fitted) zoomNet();
+  watchFrames(id); L.timer = setInterval(() => steer(L), 100);
+  navigator.wakeLock?.request('screen').then(l => { if (L.stop) l.release(); else L.lock = l; }).catch(() => {});
+  liveDone = feedLive(L, pr, first).catch(e => { if (!L.stop) { pause(); fail(e); } });
+}
+async function feedLive(L, pr, job) {
+  const { fps, duration } = pr.media, stopped = () => L.stop; let n = 0;
+  if (!job.done) { L.text = 'KI startet …'; await media.openTwin(twin, video.src); }
+  while (!L.stop && !job.done) {
+    const base = pr.track, fresh = [], cur = job; let gap = 0, began = 0;
+    L.front = Math.max(L.front, cur.front);
+    const step = () => { L.step = liveStep(L.ms || 400, st.speed, fps); gap = Math.max(gap, L.step); return L.step; };
+    const list = { length: 0, [Symbol.iterator]: () => liveTimes(cur.key, cur.end, cur.open, fps, step) };
+    await ki.analyse({
+      media: pr.media, segments: [{ key: cur.key, times: list }], stopped, onStatus: t => { L.text = t; },
+      show: async t => { began = performance.now(); const real = await media.seek(twin, t + tol(), fps); return { source: twin, t: real ?? t }; },
+      onFrame: f => { fresh.push(f); pr.track = M.mergeTrack(base, fresh, [[cur.key.t + 1e-3, f.t + 1e-3]], gap); cache = null; if (++n % 4 === 0) refreshDots(); },
+      onTime: t => { const dt = performance.now() - began; L.ms = L.ms ? L.ms * 0.8 + dt * 0.2 : dt; L.text = ''; if (t > L.front) L.front = t; },
+    });
+    if (L.stop) return;
+    L.front = Math.max(L.front, cur.end);
+    if (cur.end >= duration) break;
+    job = nextJob(pr, cur.end, duration, fps);
+  }
+  if (!L.stop) { L.ready = true; L.text = ''; L.front = duration; refreshDots(); }
+}
+function steer(L) {                                   // Tempo an den Vorsprung der KI anpassen
+  if (L.stop) return;
+  const fps = st.project.media.fps, r = liveRate({ lead: L.front - video.currentTime, step: L.step, ms: L.ms || 1000, speed: st.speed, fps, waiting: L.waiting, ready: L.ready });
+  if (!r) { if (!L.waiting) { L.waiting = true; L.rate = 0; video.pause(); } }
+  else {
+    L.rate = L.rate && !L.ready ? L.rate + (r - L.rate) * 0.15 : r; L.rate = Math.min(L.rate, st.speed);
+    if (Math.abs(video.playbackRate / L.rate - 1) > 0.04) video.playbackRate = L.rate;
+    if (L.waiting) { L.waiting = false; video.play().catch(() => { if (!L.stop && !video.ended) pause(); }); }
+  }
+  livePanel(L);
+}
+function livePanel(L) {
+  if ($('kiInfo')) setText($('kiInfo'), L.text || (L.waiting ? 'KI rechnet voraus …' : L.rate < st.speed * 0.9 ? `Läuft mit ${times(L.rate.toFixed(2))}: schneller schafft es die KI hier nicht.` : `Läuft mit ${times(st.speed)}`) + (L.ms && !L.ready ? ` ${device()} · ${(L.ms / 1000).toFixed(2).replace('.', ',')} s je Bild` : ''));
+}
+function endLive() {
+  const L = st.live; if (!L) return;
+  L.stop = true; st.live = null; clearInterval(L.timer); L.lock?.release?.().catch(() => {});
+  if (st.project.track !== L.old) { push(L.before); saveSoon(); }
+}
+function followNet() {                                // beim Abspielen bleibt das Tor in der Mitte
+  if (!st.follow) return;
+  const m = current().marks; if (!m || !G.isValidNet(m.corners)) return;
+  const n = G.centroid(m.corners), v = st.view, f = v2 => v2 * 0.25;
+  setView({ s: v.s, x: v.x + f(size.w / 2 - n.x * v.s - v.x), y: v.y + f(size.h / 2 - n.y * v.s - v.y) });
+}
+
 // ---------- Markieren ----------
 let starting = false;
 async function startMark() {
@@ -287,7 +378,7 @@ async function startMark() {
 }
 async function beginMark() {
   pause(); if (seeking) await seeking;
-  const at = M.marksAt(st.project, st.time, tol());
+  const at = M.marksAt(st.project, st.time, tol()); st.markStart = { before: snap(), undo: st.undo.length, fresh: !at.frame };
   if (at.frame) { st.frameId = at.frame.id; st.step = M.isComplete(at.frame) ? 'goalie' : 'net'; }
   else {
     const src = getSource(); if (!src) return;
@@ -298,19 +389,32 @@ async function beginMark() {
       const c = JSON.parse(JSON.stringify({ ...base, image: null })), eps = st.project.media.w / 800;
       for (const s of [c.goalie, c.blade, ...c.holes]) if (s && !s.lid) { s.pts = G.simplify(s.pts, eps); s.lid = M.uid(); s.source = 'hand'; }
       Object.assign(f, { corners: c.corners, puck: c.puck, goalie: c.goalie, blade: c.blade, holes: c.holes, zones: { ...c.zones, auto: near.zones.auto } });
-      toast(at.kind === 'ki' ? 'Umriss der KI übernommen. Bitte verbessern.' : 'Vom nächsten markierten Bild übernommen. Bitte anpassen.');
+      if (!st.review) toast(at.kind === 'ki' ? 'Umriss der KI übernommen. Bitte verbessern.' : 'Vom nächsten markierten Bild übernommen. Bitte anpassen.');
     }
     const b = snap(); st.project.frames.push(f); st.project.frames.sort((x, y) => x.t - y.t); push(b);
     st.frameId = f.id; st.step = base ? 'goalie' : 'net';
   }
+  st.marked = M.isComplete(frame()) ? markKey(frame()) : '';
   st.mode = 'mark'; st.target = 'goalie'; st.method = kiReady && !frame().goalie ? 'ki' : 'points'; st.sel = null; st.taps = null; changed();
 }
+// Liefert false, wenn beim Prüfen noch etwas fehlt und die Markierung offen bleibt.
 function finish(quiet) {
-  const f = frame();
-  if (f && M.isEmpty(f)) { st.project.frames = st.project.frames.filter(x => x !== f); st.undo.pop(); }
-  else if (f && !M.isComplete(f) && !quiet) toast('Noch unvollständig: Tor und geschlossener Umriss fehlen.');
-  st.mode = 'watch'; st.frameId = null; st.sel = null; cache = null; saveSoon(); refresh();
+  const pr = st.project, f = frame(), whole = !!f && M.isComplete(f), changed = whole && st.marked !== markKey(f);
+  if (st.review && !quiet && f && !whole) { toast('Der Umriss ist noch nicht fertig. Schließ ihn oder drück „Verwerfen“.'); return false; }
+  if (f && M.isEmpty(f)) { pr.frames = pr.frames.filter(x => x !== f); st.undo.pop(); }
+  else if (st.review && f && !changed && st.markStart && st.markStart.fresh) dropMark();     // nur angesehen, nichts geändert
+  else if (f && !whole && !quiet) toast('Noch unvollständig: Tor und geschlossener Umriss fehlen.');
+  if (changed && isVideo() && Q.redoRange(pr, f.t)) pr.redo = [...(pr.redo || []).filter(t => t !== f.t), f.t];
+  leaveMark();
+  if (!changed || quiet || st.review || !isVideo() || !st.videoReady) return true;
+  // Korrigiert: nur das Stück darum neu rechnen. Erste Markierung: gleich nach der Szene fragen.
+  if (Q.pendingRanges(pr).length) redoNow(); else if (!pr.track && pr.frames.filter(M.isComplete).length === 1) askScene();
+  return true;
 }
+function leaveMark() { st.mode = 'watch'; st.frameId = null; st.sel = null; st.taps = null; cache = null; saveSoon(); refresh(); }
+function dropMark() { const m = st.markStart; st.project.frames = m.before.frames; st.undo.length = Math.min(st.undo.length, m.undo); st.redo = []; }
+const redoNow = () => { const pr = st.project, list = Q.pendingRanges(pr); if (list.length) withKi(() => runAnalyse(list, pr.track.step, true).catch(fail)); };
+const markKey = f => JSON.stringify([f.corners, f.goalie && f.goalie.pts, f.holes.map(h => h.pts)]);
 function setStep(s) { st.step = s; st.sel = null; cache = null; refresh(); }
 function shapes() {
   const f = frame();
@@ -418,7 +522,7 @@ cv.addEventListener('pointerdown', e => {
   const q = local(e);
   if (e.pointerType === 'pen') { penDown = true; if (pointers.size) { pointers.clear(); pinch = null; cancelGesture(); } }
   pointers.set(e.pointerId, q);
-  if (pointers.size === 2) { cancelGesture(); const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v: { ...st.view } }; refresh(); return; }
+  if (pointers.size === 2) { st.follow = false; cancelGesture(); const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v: { ...st.view } }; refresh(); return; }
   if (pointers.size > 2 || pinch) return;
   const before = st.mode === 'mark' ? snap() : null;
   const g = e.button === 0 ? begin(toImage(q), e.pointerType === 'mouse' ? 11 : 24) : null;
@@ -436,6 +540,7 @@ cv.addEventListener('pointermove', e => {
     setView({ s, x: c.x - (pinch.c.x - pinch.v.x) * k, y: c.y - (pinch.c.y - pinch.v.y) * k }); return;
   }
   if (!gesture) return;
+  if (gesture.pan) st.follow = false;
   if (gesture.pan) return setView({ s: gesture.v.s, x: gesture.v.x + q.x - gesture.start.x, y: gesture.v.y + q.y - gesture.start.y });
   const list = st.path && e.getCoalescedEvents ? e.getCoalescedEvents() : [];
   for (const c of list.length ? list : [e]) gesture.move(toImage(local(c)));
@@ -463,17 +568,18 @@ const fitScale = () => Math.min(size.w / st.project.media.w, size.h / st.project
 const limitScale = s => Math.min(Math.max(s, fitScale()), Math.max(fitScale() * 14, 4));
 function setView(v) {
   const { w, h } = st.project.media, axis = (pos, len, room) => len <= room ? (room - len) / 2 : Math.min(room * 0.25, Math.max(room * 0.75 - len, pos));
-  st.fitted = v.s <= fitScale() * 1.001;
+  st.fitted = v.s <= fitScale() * 1.001; if (st.fitted) st.follow = false;
   st.view = { s: v.s, x: axis(v.x, w * v.s, size.w), y: axis(v.y, h * v.s, size.h) }; draw();
 }
-function zoomAt(f, c = { x: size.w / 2, y: size.h / 2 }) {
+function zoomAt(f, c = null) {
+  if (c) st.follow = false; else c = { x: size.w / 2, y: size.h / 2 };
   const s = limitScale(st.view.s * f), k = s / st.view.s;
   setView({ s, x: c.x - (c.x - st.view.x) * k, y: c.y - (c.y - st.view.y) * k });
 }
 function zoomNet() {                                    // Tor groß zeigen
   const m = current().marks; if (!m || !G.isValidNet(m.corners)) return false;
   const c = ki.cropFor(m.corners, st.project.media.w, st.project.media.h), z = 0.72, s = limitScale(Math.min(size.w / (c.w * z), size.h / (c.h * z))), n = G.centroid(m.corners);
-  setView({ s, x: size.w / 2 - n.x * s, y: size.h / 2 - n.y * s }); return true;
+  setView({ s, x: size.w / 2 - n.x * s, y: size.h / 2 - n.y * s }); st.follow = true; return true;
 }
 function resize() {
   if (!st.project) return;
@@ -483,7 +589,9 @@ function resize() {
   cv.width = Math.round(size.w * dpr); cv.height = Math.round(size.h * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (st.fitted) setView({ s: fitScale(), x: 0, y: 0 });
+  else if (st.follow && zoomNet()) { /* Tor bleibt groß in der Mitte */ }
   else setView({ s: limitScale(st.view.s), x: st.view.x + (size.w - old.w) / 2, y: st.view.y + (size.h - old.h) / 2 });
+  paint();                                            // sofort, sonst ist das Bild kurz leer
 }
 new ResizeObserver(resize).observe(stage);
 
@@ -494,7 +602,7 @@ function paint() {
   queued = false;
   if (!st.project) return;
   const cur = current(), { w, h } = st.project.media, v = st.view, source = getSource();
-  ctx.fillStyle = '#07090c'; ctx.fillRect(0, 0, size.w, size.h);
+  ctx.fillStyle = '#0c0e10'; ctx.fillRect(0, 0, size.w, size.h);
   const marking = st.mode === 'mark';
   const scene = { source, w, h, marks: cur.marks, values: cur.values, labels: cur.labels, estimated: cur.kind === 'estimated', tag: tagOf(cur), withBlade: st.project.settings.withBlade,
     edit: marking ? { step: st.step, shapes: st.method === 'points' ? shapes() : [], sel: st.sel, path: st.path, taps: st.step === 'goalie' && st.method === 'ki' && st.taps ? st.taps : null } : null };
@@ -509,7 +617,7 @@ function paint() {
     ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.beginPath();
     for (const [a, b] of [[-22, -6], [6, 22]]) { ctx.moveTo(cx + a, cy); ctx.lineTo(cx + b, cy); ctx.moveTo(cx, cy + a); ctx.lineTo(cx, cy + b); }
     ctx.stroke(); ctx.restore();
-    ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#ff7a1a'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#ff8126'; ctx.stroke();
   }
   numbers(cur);
 }
@@ -561,9 +669,145 @@ function bands(pr) {                                   // blau: von der KI berec
   }
   flush(); return out;
 }
-function nextDoubt() {
-  const list = M.doubts(st.project); if (!list.length) return;
-  pause(); go((list.find(t => t > st.time + tol()) ?? list[0]) + tol()).then(refresh);
+// ---------- Stellen prüfen ----------
+// Die Liste bleibt fest, damit man vor und zurück kann. Der Stand jeder Stelle wird aus dem Projekt abgelesen.
+const stateOf = s => Q.spotState(st.project, s);
+function startReview() {
+  const list = Q.spots(st.project).sort((a, b) => a.t - b.t); if (!list.length) return;
+  pause(); st.review = { list, i: 0 }; showSpot(0).then(() => { if (st.review && st.fitted) zoomNet(); });
+}
+async function showSpot(i) {
+  const R = st.review; if (!R || i < 0 || i >= R.list.length) return;
+  if (st.mode === 'mark' && !finish()) return;           // Änderungen werden beim Weitergehen übernommen
+  pause(); R.i = i; const s = R.list[i], own = st.project.frames.find(f => M.isComplete(f) && stateOf(s) === 'fixed' && f.t >= s.from - st.project.track.step && f.t <= s.to + st.project.track.step);
+  refresh(); await go((own ? own.t : s.t) + tol()); refresh();
+}
+function nextOpen() {                                   // zur nächsten offenen Stelle, sonst stehen bleiben
+  const R = st.review, open = R.list.map((s, i) => stateOf(s) === 'open' ? i : -1).filter(i => i >= 0);
+  if (open.length) return showSpot(open.find(i => i > R.i) ?? open[0]);
+  toast('Alle Stellen geprüft.'); refresh();
+}
+function acceptSpot() {                                // „Passt so“
+  const s = st.review.list[st.review.i], tr = st.project.track;
+  edit(() => { st.project.track = { ...tr, frames: tr.frames.map(f => f.low && f.t >= s.from - 1e-6 && f.t <= s.to + 1e-6 ? { ...f, low: false } : f) }; });
+  nextOpen();
+}
+async function fixSpot() { await showSpot(st.review.i); await startMark(); }
+function takeSpot() { if (finish()) stateOf(st.review.list[st.review.i]) === 'open' ? toast('Nichts geändert.') : nextOpen(); }
+function endReview() { if (st.mode === 'mark' && !finish()) return; st.review = null; refresh(); }
+function reviewBar() {
+  const R = st.review; $('review').hidden = !R; $('editor').classList.toggle('reviewing', !!R); if (!R) return;
+  setText($('revText'), `Stelle ${R.i + 1} von ${R.list.length}`);
+  $('revMarks').replaceChildren(...R.list.map((s, i) => { const o = stateOf(s) === 'open' || (st.mode === 'mark' && i === R.i); return el('i', { className: (i === R.i ? 'now ' : '') + (o ? '' : 'done'), textContent: o ? i + 1 : '✓' }); }));
+  $('revPrev').disabled = R.i === 0; $('revNext').disabled = R.i === R.list.length - 1;
+}
+function reviewPanel() {
+  const R = st.review, s = stateOf(R.list[R.i]), left = R.list.filter(q => stateOf(q) === 'open').length, wait = Q.pendingRanges(st.project).length;
+  $('tools').replaceChildren(
+    row(btn('Passt so', acceptSpot, left && s === 'open' ? 'primary' : '', s !== 'open'), btn(s === 'fixed' ? 'Nochmal ändern' : 'Verbessern', () => fixSpot().catch(fail))),
+    row(wait || left ? btn('Neu berechnen', redoNow, left ? '' : 'primary', !wait) : btn('Statistik', showStats, 'primary'), btn('Prüfen beenden', endReview)), tempoRow());
+}
+function reviewHint() {
+  const R = st.review, s = stateOf(R.list[R.i]), left = R.list.some(q => stateOf(q) === 'open');
+  if (!left) return Q.pendingRanges(st.project).length ? 'Alles geprüft. Jetzt „Neu berechnen“ drücken.' : 'Alles geprüft.';
+  return s === 'open' ? 'Passt der grüne Umriss zum Goalie?' : s === 'ok' ? 'Diese Stelle ist bestätigt.' : 'Verbessert. Neu gerechnet wird am Ende.';
+}
+
+// ---------- Statistik ----------
+function sceneSelect(list, cur, onchange) {
+  const s = el('select', { ariaLabel: 'Szene', onchange: () => onchange(list[+s.value]) }, ...list.map(([a, b], i) => el('option', { value: i, textContent: `Szene ${i + 1}: ${clock(a)} bis ${clock(b)}` }))); s.value = list.indexOf(cur); return s;
+}
+function showStats(pick) {
+  pause(); const pr = st.project, list = S.scenes(pr), sc = Array.isArray(pick) ? pick : S.sceneAt(list, st.time), s = sc && S.sceneStats(pr, ...sc);
+  if (!s) return toast('Noch keine Werte. Berechne zuerst eine Szene.');
+  const jump = t => { $('dlg').close(); if (!st.videoReady) return toast('Zum Ansehen zuerst „Video wählen“ drücken.'); if (st.mode === 'watch') go(t + tol()).then(refresh); };
+  const tile = (name, q) => { const b = el('button', { type: 'button', onclick: () => jump(q.t) }, el('small', { textContent: name }), el('b', { textContent: pct(q.covered) }), el('small', { textContent: `bei ${clock(q.t)} ›` })); return b; };
+  const c = el('canvas', { className: 'curve', ariaLabel: 'Verlauf der Abdeckung. Antippen springt zur Stelle im Video.' }), info = el('p', { className: 'read' });
+  const idle = 'Antippen springt zur Stelle im Video.'; info.textContent = idle; let at = null;
+  const paintCurve = () => { const w = c.clientWidth, h = c.clientHeight, d = Math.min(3, devicePixelRatio || 1); if (!w) return; c.width = w * d; c.height = h * d; const x = c.getContext('2d'); x.scale(d, d); V.drawCurve(x, s, { x: 0, y: 0, w, h }, { at }); };
+  const find = e => V.pointAt(s, V.timeAt(s, { x: 0, y: 0, w: c.clientWidth, h: c.clientHeight }, e.clientX - c.getBoundingClientRect().left));
+  c.onpointermove = c.onpointerdown = e => { at = find(e); info.textContent = `${clock(at.t)}: ${at.covered === null ? 'keine Werte' : pct(at.covered) + ' abgedeckt' + (at.low ? ' (unsicher)' : '')}`; paintCurve(); };
+  c.onpointerleave = () => { at = null; info.textContent = idle; paintCurve(); };
+  c.onclick = e => jump(find(e).t);
+  const bars = el('div', { className: 'bars' }, ...V.zoneRows(s).flatMap(r => { const i = el('i'); i.style.width = Math.max(1, r.share * 100) + '%'; return [el('span', { textContent: r.name }), el('div', {}, i), el('b', { textContent: pct(r.value) })]; }));
+  dialog('Statistik', [...(list.length > 1 ? [sceneSelect(list, sc, showStats)] : []),
+    el('div', { className: 'tiles' }, el('div', {}, el('small', { textContent: 'Ø Abgedeckt' }), el('b', { textContent: pct(s.covered) }), el('small', { textContent: `offen ${pct(s.open)}` })), tile('Bester', s.best), tile('Schwächster', s.worst)),
+    el('div', { className: 'cols' }, el('section', {}, el('h3', { textContent: 'Abgedeckt im Verlauf' }), c, info), el('section', {}, el('h3', { textContent: 'Offen je Zone (Ø)' }), bars)),
+    el('p', { className: 'sum', textContent: V.oftenText(s) + (V.noteText(s) ? ` ${V.noteText(s)}.` : '') + ' Schätzung aus Kamerasicht.' })],
+  [['Als Bild speichern', () => media.canvasToBlob(V.drawSheet({ stats: s, name: pr.name, app: `${APP_NAME} v${APP_VERSION}` }), 'image/png').then(b => deliver(b, `${FILE_SLUG}_${safeName()}_Statistik.png`)).catch(fail), 'primary'], ['Schließen', null]]);
+  $('dlg').classList.add('stats'); paintCurve(); new ResizeObserver(paintCurve).observe(c);
+}
+
+// ---------- Szene als MP4 ----------
+function askVideo() {
+  pause(); const pr = st.project, list = S.scenes(pr); let sc = S.sceneAt(list, st.time); if (!sc) return toast('Noch keine Werte. Berechne zuerst eine Szene.');
+  if (!X.supported()) return dialog('Video speichern geht hier nicht', p('Dieser Browser kann keine MP4-Videos erstellen. Bitte iPhone oder iPad aktualisieren, am PC Edge oder Chrome benutzen.'));
+  const speed = el('select', { ariaLabel: 'Tempo' }, ...SPEEDS.map(v => el('option', { value: v, textContent: 'Tempo ' + times(v) }))); speed.value = st.speed;
+  const view = el('select', { ariaLabel: 'Ausschnitt' }, el('option', { value: 'net', textContent: 'Nah am Tor' }), el('option', { value: 'all', textContent: 'Ganzes Bild' }));
+  const info = p(''), show = () => { const n = Math.max(1, Math.round(X.framePlan(...sc, pr.media.fps, +speed.value).total)); info.textContent = `Szene ${clock(sc[0])} bis ${clock(sc[1])}. Das fertige Video ist etwa ${n} Sekunde${n > 1 ? 'n' : ''} lang und hat keinen Ton.`; };
+  speed.onchange = show; show();
+  dialog('Video speichern', [p('Die Szene wird mit Umriss, Zonen und Prozenten als MP4 gespeichert.'), ...(list.length > 1 ? [sceneSelect(list, sc, v => { sc = v; show(); }), el('p', { className: 'gap' })] : []), view, el('p', { className: 'gap' }), speed, info],
+    [['Video erstellen', () => runVideo(sc, +speed.value, view.value === 'net').catch(fail), 'primary'], ['Abbrechen', null]]);
+  $('dlg').classList.add('flat');
+}
+// Fester Ausschnitt, in dem das Tor während der ganzen Szene Platz hat
+function netView(pr, [a, b], full) {
+  const { w, h } = pr.media, P = []; for (let i = 0; i <= 40; i++) { const m = M.marksAt(pr, a + (b - a) * i / 40, tol()).marks; if (m && G.isValidNet(m.corners)) P.push(...m.corners); }
+  if (!P.length) return null;
+  const xs = P.map(q => q.x), ys = P.map(q => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const cw = Math.max((x1 - x0) * 1.6, (y1 - y0) * 1.8 * w / h), ch = cw * h / w; if (cw >= w * 0.95) return null;
+  const k = Math.max(1, 1280 / Math.max(cw, ch)), out = X.outputSize(cw * k, ch * k), s = out.w / cw, lim = (v, m) => Math.min(m, Math.max(0, v));
+  return { out, v: { s, x: -lim((x0 + x1 - cw) / 2, w - cw) * s, y: -lim((y0 + y1 - ch) / 2, h - ch) * s } };
+}
+async function runVideo(sc, speed, close) {
+  if (st.run || st.live || !st.videoReady || st.mode !== 'watch') return;
+  const pr = st.project, { w, h, fps } = pr.media, whole = X.outputSize(w, h), { out, v } = (close && netView(pr, sc)) || { out: whole, v: { s: whole.w / w, x: 0, y: 0 } };
+  const run = st.run = { stop: false, share: 0, text: 'Video wird erstellt …', pic: null, t: 0 }, began = performance.now(), back = st.time; let blob = null, error = null, lock = null;
+  run.done = (async () => {
+    try {
+      lock = await navigator.wakeLock?.request('screen').catch(() => null);
+      blob = await X.renderMp4({ ...out, plan: X.framePlan(...sc, fps, speed), stopped: () => run.stop,
+        draw: async (x, t) => {
+          await go(t + tol()); const cur = current();
+          x.fillStyle = '#000'; x.fillRect(0, 0, out.w, out.h);
+          drawScene(x, { source: video, w, h, marks: cur.marks, values: cur.values, labels: cur.labels, estimated: cur.kind === 'estimated', tag: tagOf(cur), v, k: Math.max(out.w, out.h) / 900, withBlade: pr.settings.withBlade, bounds: { x: 0, y: 0 } });
+        },
+        onProgress: q => { run.share = q; const s = (performance.now() - began) / 1000 * (1 / q - 1); run.text = q < 0.05 ? 'Video wird erstellt …' : `Video wird erstellt, noch etwa ${Math.max(1, Math.round(s))} Sekunden`; runPanel(); } });
+    } catch (e) { error = e; }
+    lock?.release?.().catch(() => {}); st.run = null; cache = null; await go(back + tol()); refresh();
+    if (error) fail(error); else if (!blob) toast('Gestoppt. Es wurde kein Video gespeichert.');
+    else if (st.project === pr) offerVideo(blob, `${FILE_SLUG}_${safeName()}_${sc[0].toFixed(1).replace('.', '-')}s.mp4`);
+  })();
+  refresh(); return run.done;
+}
+// Speichern braucht einen frischen Fingertipp, deshalb erst nach dem Rechnen fragen.
+function offerVideo(blob, name) {
+  const file = new File([blob], name, { type: 'video/mp4' }), share = matchMedia('(pointer:coarse)').matches && !!navigator.canShare?.({ files: [file] }), url = URL.createObjectURL(blob);
+  const save = async () => {
+    URL.revokeObjectURL(url); let done = true;
+    try {
+      if (share) await navigator.share({ files: [file] });
+      else if (window.showSaveFilePicker) {
+        const target = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'MP4-Video', accept: { 'video/mp4': ['.mp4'] } }] }), out = await target.createWritable();
+        await out.write(blob); await out.close(); toast('Video gespeichert.');
+      } else await deliver(blob, name);
+    } catch (e) { done = false; if (e.name !== 'AbortError') toast('Speichern hat nicht geklappt. Bitte noch einmal versuchen.'); }
+    if (!done && st.project) offerVideo(blob, name);     // abgebrochen: Video nicht verlieren
+  };
+  dialog('Video ist fertig', [el('video', { src: url, controls: true, playsInline: true, muted: true, loop: true, className: 'preview' }), p(`${(blob.size / 1e6).toFixed(1).replace('.', ',')} MB. ` + (share ? 'Im Teilen-Menü „Video sichern“ antippen, dann liegt es in „Fotos“.' : 'Du wählst den Speicherort selbst, zum Beispiel einen USB-Stick.'))],
+    [[share ? 'In Fotos sichern oder teilen' : 'Video speichern', save, 'primary'], ['Nicht speichern', () => URL.revokeObjectURL(url)]]);
+  $('dlg').classList.add('flat');
+}
+// Ein Tipp genügt: Länge wählen, dann rechnet die KI los.
+function askScene() {
+  pause();
+  const pr = st.project, d = pr.media.duration, fps = pr.media.fps, keys = pr.frames.filter(M.isComplete);
+  const near = keys.reduce((m, f) => !m || Math.abs(f.t - st.time) < Math.abs(m.t - st.time) ? f : m, null); if (!near) return;
+  const step = len => Math.max(1, Math.round(fps / (len <= 3 ? 15 : 10))) / fps;
+  const time = len => { const s = Math.min(len, d) / step(len) * (ki.frameMs() || 1200) / 1000; return s < 50 ? `etwa ${Math.max(5, Math.round(s / 5) * 5)} Sekunden` : `etwa ${Math.max(1, Math.round(s / 60))} Min.`; };
+  const run = len => { const [a, b] = Q.scene(near.t, len, d); withKi(() => runAnalyse([[a, b]], step(len), true).catch(fail)); };
+  dialog('Welche Szene?', [p(`Die KI rechnet rund um die Markierung bei ${clock(near.t)}. Danach läuft die Szene in jedem Tempo mit Werten.`)],
+    [...[3, 6, 10].filter(l => l < d - 0.5).map((l, i) => [`${l} Sekunden (rechnet ${time(l)})`, () => run(l), i ? '' : 'primary']), [`Ganzes Video (rechnet ${time(d)})`, () => run(d), d <= 3.5 ? 'primary' : ''], ['Nicht jetzt', null]]);
 }
 function askAnalyse() {
   pause();
@@ -578,12 +822,13 @@ function askAnalyse() {
   const show = () => { const [a, b] = range(); info.textContent = `Das sind etwa ${Math.max(1, Math.round((b - a) / step()))} Bilder. Ein PC ohne starke Grafikkarte braucht ungefähr 1 Sekunde je Bild. Du kannst jederzeit stoppen, Fertiges bleibt.`; };
   part.onchange = fine.onchange = show; show();
   dialog('Video analysieren', [p('Die KI verfolgt Goalie und Tor von deinen Markierungen aus.'), part, el('p', { className: 'gap' }), fine, info],
-    [['Starten', () => { const [a, b] = range(), s = step(); withKi(() => runAnalyse(a, b, s)); }, 'primary'], ['Abbrechen', null]]);
+    [['Starten', () => { const [a, b] = range(), s = step(); withKi(() => runAnalyse([[a, b]], s).catch(fail)); }, 'primary'], ['Abbrechen', null]]);
 }
-async function runAnalyse(from, to, step) {
-  if (st.run || !st.videoReady || st.mode !== 'watch') return;
-  const pr = st.project, end = pr.media.duration - 0.5 / pr.media.fps, segments = ki.plan(pr.frames.filter(M.isComplete), from, Math.min(to, end), step);
+async function runAnalyse(ranges, step, jump) {      // ranges: Bereiche [von, bis], die sich nicht überlappen
+  if (st.run || st.live || !st.videoReady || st.mode !== 'watch') return;
+  const pr = st.project, end = pr.media.duration - 0.5 / pr.media.fps, segments = ranges.flatMap(([a, b]) => ki.plan(pr.frames.filter(M.isComplete), a, Math.min(b, end), step));
   if (!segments.length) return toast('In diesem Bereich gibt es nichts zu berechnen.');
+  st.review = null;
   const before = snap(), old = pr.track, fresh = [], run = st.run = { stop: false, share: 0, text: 'KI startet …', pic: null, t: 0 };
   // Gezeigt wird immer das zuletzt fertige Bild, nicht das, an dem gerade gerechnet wird.
   const k = Math.min(1, 1280 / pr.media.w), buf = [0, 1].map(() => el('canvas', { width: Math.round(pr.media.w * k), height: Math.round(pr.media.h * k) })); let lock = null, ms = 0, count = 0, error = null;
@@ -611,21 +856,23 @@ async function runAnalyse(from, to, step) {
     } catch (e) { error = e; }
     lock?.release?.().catch(() => {});
     st.run = null; cache = null; for (const b of buf) b.width = 0;
-    if (fresh.length) { put(); push(before); saveSoon(); }
+    if (fresh.length) { put(); pr.track = Q.repairTrack(pr.track).track; cache = null; push(before); if (!run.stop && !error) pr.redo = (pr.redo || []).filter(t => !ranges.some(([a, b]) => t >= a - 1e-3 && t <= b + 1e-3)); saveSoon(); }
+    if (jump && !error && !run.stop && st.project === pr) await go(ranges[0][0] + tol());
     refresh();
     if (error) fail(error);
-    else { const n = M.doubts(pr).length; toast(run.stop ? 'Gestoppt. Fertige Bilder bleiben erhalten.' : n ? `Fertig. ${n} ${n === 1 ? 'Stelle ist' : 'Stellen sind'} unsicher.` : 'Fertig. Drück auf Abspielen.'); }
+    else { const n = Q.spots(pr).length; toast(run.stop ? 'Gestoppt. Fertige Bilder bleiben erhalten.' : n ? `Fertig. ${n === 1 ? 'Eine Stelle' : n + ' Stellen'} bitte kurz prüfen.` : 'Fertig. Drück auf Abspielen.'); }
   })();
   refresh();
   return run.done;
 }
 async function stopRun() { if (st.run) { st.run.stop = true; st.run.text = 'Wird gestoppt …'; runPanel(); await st.run.done; } }
+const device = () => ki.device === 'GPU' ? 'Grafikkarte' : 'Prozessor';
 function runPanel() {
   const r = st.run; if (!r) return;
   setText($('hint'), r.text);
   if (!$('tools').querySelector('progress')) $('tools').replaceChildren(el('progress', { max: 1, ariaLabel: 'Fortschritt' }), btn('Stoppen', () => stopRun(), 'danger'), el('small', { id: 'kiInfo' }));
   $('tools').querySelector('progress').value = r.share;
-  setText($('kiInfo'), r.speed ? `${ki.device === 'GPU' ? 'Grafikkarte' : 'Prozessor'} · ${(r.speed / 1000).toFixed(2).replace('.', ',')} s je Bild` : '');
+  setText($('kiInfo'), r.speed ? `${device()} · ${(r.speed / 1000).toFixed(2).replace('.', ',')} s je Bild` : '');
 }
 
 // ---------- Bedienfeld ----------
@@ -637,13 +884,17 @@ function numbers(cur) {
   setText($('cov'), v ? pct(v.covered) : '–'); setText($('opn'), v ? pct(v.open) : '–');
   for (const z of G.ZONES) setText(zoneCells[z], v ? pct(v.zones[z]) : '–');
   if (st.run) return;
-  if (st.mode === 'watch') setText($('hint'), cur.kind === 'ki' ? (cur.low ? 'KI unsicher: bitte prüfen und verbessern.' : 'Von der KI geschätzt.') : cur.kind === 'estimated' ? 'Geschätzt zwischen zwei markierten Bildern.' : cur.kind === 'exact' ? (v ? 'Markiertes Bild.' : 'Markierung unvollständig.')
+  if (st.mode === 'watch') setText($('hint'), st.review && !st.playing ? reviewHint() : cur.kind === 'ki' ? (cur.low ? 'KI unsicher: bitte prüfen und verbessern.' : 'Von der KI geschätzt.') : cur.kind === 'estimated' ? 'Geschätzt zwischen zwei markierten Bildern.' : cur.kind === 'exact' ? (v ? 'Markiertes Bild.' : 'Markierung unvollständig.')
     : st.project.frames.length ? 'Hier gibt es keine Werte. Sie laufen zwischen markierten Bildern.' : 'Geh zur passenden Stelle und drück „Bild markieren“.');
 }
 function refreshTime() {
   if (!st.project || !isVideo()) return;
   if (document.activeElement !== $('seek') || !scrubbing) $('seek').value = st.time;
   setText($('clock'), clock(st.time));
+}
+function refreshDots() {
+  const pr = st.project; if (!pr) return;
+  $('dots').replaceChildren(...bands(pr), ...pr.frames.map(x => { const i = el('i', { className: M.isComplete(x) ? '' : 'open' }); i.style.left = `calc(8px + (100% - 16px) * ${x.t / pr.media.duration})`; return i; }));
 }
 let scrubbing = false;
 function refresh() {
@@ -652,20 +903,21 @@ function refresh() {
   $('editor').classList.toggle('marking', marking);
   $('editor').classList.toggle('editing', marking && ['net', 'puck', 'goalie'].includes(st.step));
   $('undo').disabled = !st.undo.length || !!st.run; $('redo').disabled = !st.redo.length || !!st.run;
-  setText($('title'), pr.name);
+  if (st.review && !pr.track) st.review = null;
+  setText($('title'), pr.name); reviewBar();
   $('bar').hidden = !vid || marking; $('editor').classList.toggle('running', !!st.run);
   for (const id of ['menu', 'prevKey', 'nextKey', 'prevF', 'nextF']) $(id).disabled = !!st.run;
   if (vid) {
     $('seek').max = pr.media.duration; $('seek').disabled = $('play').disabled = !st.videoReady || !!st.run;
     $('play').innerHTML = st.playing ? ICON_PAUSE : ICON_PLAY; $('play').setAttribute('aria-label', st.playing ? 'Pause' : 'Abspielen');
-    $('dots').replaceChildren(...bands(pr), ...pr.frames.map(x => { const i = el('i', { className: M.isComplete(x) ? '' : 'open' }); i.style.left = `calc(8px + (100% - 16px) * ${x.t / pr.media.duration})`; return i; }));
+    refreshDots();
     refreshTime();
   }
   const steps = $('steps');
   if (!marking) steps.replaceChildren();
   else {
     const done = { net: G.isValidNet(f.corners), puck: !!f.puck, goalie: !!f.goalie && f.goalie.closed };
-    steps.replaceChildren(...[['net', '1 Tor'], ['puck', '2 Puck'], ['goalie', '3 Goalie'], ['result', '4 Ergebnis']].map(([k, l]) => {
+    steps.replaceChildren(...(st.review ? [['net', 'Tor'], ['goalie', 'Goalie']] : [['net', '1 Tor'], ['puck', '2 Puck'], ['goalie', '3 Goalie'], ['result', '4 Ergebnis']]).map(([k, l]) => {
       const b = btn(l, () => setStep(k), `${st.step === k || (k === 'result' && st.step === 'zones') ? 'on' : ''} ${done[k] ? 'done' : ''}`); return b;
     }));
   }
@@ -678,14 +930,17 @@ function watchPanel() {
   const t = $('tools');
   if (!st.videoReady) {
     const ex = M.marksAt(st.project, st.time, tol()).frame;
-    t.replaceChildren(btn('Video wählen', () => $('fVideo').click(), 'primary'), ...(ex ? [btn('Markierung ändern', () => startMark().catch(fail))] : []), row(bladeBtn(), btn('Bild als PNG', () => exportPng().catch(fail))));
+    t.replaceChildren(btn('Video wählen', () => $('fVideo').click(), 'primary'), ...(ex ? [btn('Markierung ändern', () => startMark().catch(fail))] : []), row(bladeBtn(), btn('Bild als PNG', () => exportPng().catch(fail))), ...(S.scenes(st.project).length ? [btn('Statistik', showStats)] : []));
     return;
   }
-  const speeds = [0.25, 0.5, 1].map(s => btn(String(s).replace('.', ',') + 'x', () => { st.speed = s; video.playbackRate = s; refresh(); }, st.speed === s ? 'on' : ''));
+  if (st.live) { t.replaceChildren(btn('Anhalten', pause, 'primary'), tempoRow(), el('small', { id: 'kiInfo' })); livePanel(st.live); return; }
   const ex = !st.playing && M.marksAt(st.project, st.time, tol()).frame;
-  const n = st.playing ? 0 : M.doubts(st.project).length, any = st.project.frames.some(M.isComplete), tr = st.project.track;
-  const mark = btn(ex ? 'Markierung ändern' : 'Bild markieren', () => startMark().catch(fail), any && !tr ? '' : 'primary');
-  t.replaceChildren(...(!any ? [mark] : !tr ? [btn('Video analysieren', askAnalyse, 'primary'), mark] : n ? [row(mark, btn(`Unsicher (${n}) ›`, nextDoubt))] : [mark]), row(...speeds));
+  $('editor').classList.toggle('scene', !st.review && S.scenes(st.project).length > 0);
+  if (st.review && !st.playing) return reviewPanel();
+  const n = st.playing ? 0 : Q.spots(st.project).length, wait = st.playing ? 0 : Q.pendingRanges(st.project).length, any = st.project.frames.some(M.isComplete), scene = any && S.scenes(st.project).length > 0;
+  const mark = btn(ex ? 'Markierung ändern' : 'Bild markieren', () => startMark().catch(fail), any ? '' : 'primary'), again = btn('Neu berechnen', redoNow, n ? '' : 'primary');
+  t.replaceChildren(...(!any ? [mark] : [n ? wait ? row(btn(`Stellen prüfen (${n})`, startReview, 'primary'), again) : btn(`Stellen prüfen (${n}) ›`, startReview, 'primary') : wait ? again : btn('Szene berechnen', askScene, scene ? '' : 'primary'),
+    ...(scene ? [row(btn('Statistik', showStats), btn('Video speichern', askVideo))] : []), row(mark, btn('Live abspielen', startLive))]), tempoRow());
 }
 function markPanel(f) {
   const t = $('tools'), hint = $('hint'), say = (b, s) => hint.replaceChildren(el('b', { textContent: b }), ' ' + s);
@@ -694,7 +949,7 @@ function markPanel(f) {
     const n = f.corners.length, ok = G.isValidNet(f.corners);
     if (n < 4) say(['Oben links', 'Oben rechts', 'Unten rechts', 'Unten links'][n], 'antippen (Innenkante vom Tor).');
     else if (ok) say('Tor steht.', 'Ecken lassen sich ziehen.'); else say('Ecken prüfen:', 'So ergeben sie kein Tor.');
-    t.replaceChildren(row(btn('Neu setzen', () => edit(() => { f.corners = []; }), '', !n), next('Weiter', 'puck', ok)));
+    t.replaceChildren(row(btn('Neu setzen', () => edit(() => { f.corners = []; }), '', !n), next('Weiter', st.review ? 'goalie' : 'puck', ok)));
   } else if (st.step === 'puck') {
     say('Puck', f.puck ? 'gesetzt. Zum Ändern ziehen oder neu tippen.' : 'antippen.');
     t.replaceChildren(row(btn('Entfernen', () => edit(() => { f.puck = null; }), '', !f.puck), next(f.puck ? 'Weiter' : 'Ohne Puck', 'goalie', !!f.puck)));
@@ -713,7 +968,7 @@ function markPanel(f) {
     t.replaceChildren(row(tb('goalie', 'Umriss'), tb('hole', 'Loch' + (f.holes.length ? ` (${f.holes.length})` : '')), tb('blade', 'Kelle')), row(...(st.target === 'goalie' ? [btn('KI', () => chooseKi(), byKi ? 'on' : '')] : []), mb('points', 'Punkte'), mb('draw', st.target === 'goalie' ? 'Zeichnen' : 'Frei zeichnen')),
       row(open ? btn('Schließen', () => edit(() => { open.closed = true; st.sel = null; }), 'primary', open.pts.length < 3) : btn('Punkt löschen', deletePoint, '', !st.sel),
         btn(name + ' weg', () => edit(() => removeShape(whole)), 'danger', !whole)),
-      next('Ergebnis', 'result', M.isComplete(f)));
+      st.review ? row(btn('Verwerfen', () => { dropMark(); leaveMark(); }), btn('Übernehmen', takeSpot, M.isComplete(f) ? 'primary' : '', !M.isComplete(f))) : next('Ergebnis', 'result', M.isComplete(f)));
   } else {
     const zones = st.step === 'zones', ok = M.isComplete(f);
     if (!ok) say('Es fehlt noch:', [!G.isValidNet(f.corners) && 'Tor', !(f.goalie && f.goalie.closed) && 'geschlossener Umriss'].filter(Boolean).join(' und ') + '.');
@@ -755,11 +1010,12 @@ if (!matchMedia('(pointer:coarse)').matches) $('transferBtn').hidden = false;
 $('goHome').onclick = () => closeProject().catch(fail);
 $('undo').onclick = () => travel(st.undo, st.redo); $('redo').onclick = () => travel(st.redo, st.undo);
 $('menu').onclick = openMenu;
+$('revPrev').onclick = () => showSpot(st.review.i - 1); $('revNext').onclick = () => showSpot(st.review.i + 1);
 $('play').onclick = () => st.playing ? pause() : play();
 $('prevF').onclick = () => stepFrame(-1); $('nextF').onclick = () => stepFrame(1);
 $('prevKey').onclick = () => jumpKey(-1); $('nextKey').onclick = () => jumpKey(1);
 $('zIn').onclick = () => zoomAt(1.5); $('zOut').onclick = () => zoomAt(1 / 1.5); $('zFit').onclick = () => { if (!st.fitted || !zoomNet()) setView({ s: fitScale(), x: 0, y: 0 }); };
-$('seek').oninput = e => { scrubbing = true; const t = +e.target.value; if (st.playing) { st.playing = false; loopId++; video.pause(); } go(t); };
+$('seek').oninput = e => { scrubbing = true; const t = +e.target.value; if (st.playing) halt(); go(t); };
 $('seek').onchange = () => { scrubbing = false; (seeking || Promise.resolve()).then(refresh); };
 addEventListener('keydown', e => {
   if (!st.project || st.run || !$('busy').hidden || $('dlg').open || /INPUT|SELECT/.test(e.target.tagName) && e.target.type !== 'range') return;
@@ -768,6 +1024,7 @@ addEventListener('keydown', e => {
   else if (cmd && k === 'y') travel(st.redo, st.undo);
   else if (k === 'delete' || k === 'backspace') deletePoint();
   else if (st.mode === 'watch' && isVideo() && k === ' ') { if (e.target.tagName === 'BUTTON') e.target.blur(); st.playing ? pause() : play(); }
+  else if (st.mode === 'watch' && st.videoReady && (k === '[' || k === ']')) turnSpeed(k === ']' ? 1 : -1);
   else if (st.mode === 'watch' && isVideo() && (k === 'arrowleft' || k === 'arrowright')) stepFrame(k === 'arrowright' ? 1 : -1);
   else return;
   e.preventDefault();

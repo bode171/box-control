@@ -1,7 +1,7 @@
 // Verfolgt das Tor, wenn sich die Kamera bewegt: markante Stellen rund ums Tor werden von Bild zu Bild
 // wiedergefunden (Lucas-Kanade), daraus folgt Verschiebung, Drehung und Zoom. Reine Funktionen ohne DOM.
 // Graubild: { data, w, h, ox, oy, s } mit Bildpixel = (Medium - o) * s
-import { pointInside } from './geometry.js';
+import { pointInside, isValidNet } from './geometry.js';
 const LEVELS = 3, R = 6;
 
 function half(g) {
@@ -120,4 +120,20 @@ export function plan(keys, from, to, step) {
   run(k[0], Math.max(0, from), -1);
   k.forEach((f, i) => run(f, i + 1 < k.length ? k[i + 1].t : to + step * 0.4, 1));
   return list;
+}
+
+// Enger Ausschnitt nur für die KI: Je größer der Goalie darin ist, desto mehr Einzelheiten sieht sie.
+// Die Größe bleibt während einer Verfolgung gleich, die Lage folgt dem Tor und rückt nach, wenn der Goalie an den Rand kommt.
+export function tightCrop(corners, pts, w, h, size = 0) {
+  const box = l => { const x = l.map(p => p.x), y = l.map(p => p.y); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+  if (!isValidNet(corners)) return { x: 0, y: 0, w, h };
+  const n = box(corners), g = pts && pts.length ? box(pts) : n, F = 1.5;
+  const side = size || Math.round(Math.max(F * (n[2] - n[0]), F * 1.5 * (n[3] - n[1]), 1.45 * (g[2] - g[0]), 1.45 * (g[3] - g[1])));
+  const place = (lo, hi, a, b, max) => {
+    const len = Math.min(max, side), m = Math.min(len * 0.14, Math.max(0, (len - (b - a)) / 2)); let p = (lo + hi - len) / 2;
+    p = Math.min(a - m, Math.max(b + m - len, p));
+    return [Math.round(Math.min(max - len, Math.max(0, p))), len];
+  };
+  const [x, cw] = place(n[0], n[2], g[0], g[2], w), [y, ch] = place(n[1], n[3], g[1], g[3], h);
+  return { x, y, w: cw, h: ch, side };
 }

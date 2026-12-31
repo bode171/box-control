@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contours, maskToShape, innerPoints, spread } from '../js/mask.js';
+import { bridge, contours, maskToShape, innerPoints, spread } from '../js/mask.js';
 import { newProject, newFrame, marksAt, doubts, mergeTrack, exportProject, importProject } from '../js/model.js';
 import { NetTracker, apply, plan } from '../js/track.js';
 import { measure, defaultZones, signedArea, pointInside } from '../js/geometry.js';
@@ -101,4 +101,22 @@ test('Zeitplan: vor der ersten Markierung rückwärts, danach vorwärts bis zur 
   const k = [{ t: 1 }, { t: 2 }], r = plan(k, 0, 2.5, 0.25).map(s => [s.key.t, s.times]);
   assert.deepEqual(r, [[1, [0.75, 0.5, 0.25, 0]], [1, [1.25, 1.5, 1.75]], [2, [2.25, 2.5]]]);
   assert.deepEqual(plan(k, 5, 6, 0.1), []);
+});
+
+const grid = (w, h, on) => Uint8Array.from({ length: w * h }, (_, i) => on(i % w, Math.floor(i / w)) ? 1 : 0), sum = m => m.reduce((a, b) => a + b, 0);
+test('Schläger vor dem Goalie: der Streifen zwischen den Teilen wird geschlossen', () => {
+  const m = grid(100, 100, (x, y) => x >= 30 && x < 70 && y >= 10 && y < 90 && !(y >= 45 && y < 53)), r = bridge(m, 100, 100);
+  assert.ok(Math.abs(sum(r.mask) - 3200) < 60, String(sum(r.mask))); assert.ok(Math.abs(r.filled - 320 / 2880) < 0.03); assert.equal(sum(m), 2880);
+});
+test('Lücken in einem Stück und weit entfernte Teile bleiben offen', () => {
+  const u = grid(100, 100, (x, y) => y >= 10 && y < 90 && ((x >= 30 && x < 45) || (x >= 53 && x < 70) || (y < 30 && x >= 30 && x < 70)));
+  assert.equal(bridge(u, 100, 100).filled, 0);
+  const far = grid(100, 100, (x, y) => y >= 40 && y < 60 && (x < 20 || x >= 70)); assert.equal(sum(bridge(far, 100, 100).mask), sum(far));
+});
+test('KI-Ausschnitt: eng ums Tor, Goalie immer ganz drin, Größe bleibt beim Verfolgen gleich', async () => {
+  const { tightCrop } = await import('../js/track.js'), net = [{ x: 800, y: 400 }, { x: 1140, y: 400 }, { x: 1140, y: 626 }, { x: 800, y: 626 }], box = (x, y, w, h) => [{ x, y }, { x: x + w, y: y + h }];
+  const c = tightCrop(net, box(900, 380, 180, 240), 1920, 1080); assert.deepEqual([c.w, c.h], [510, 510]); assert.deepEqual([c.x, c.y], [715, 258]);
+  const side = tightCrop(net, box(600, 380, 180, 240), 1920, 1080, c.side); assert.equal(side.w, 510); assert.ok(side.x <= 600 - 60 && side.x + side.w >= 780);
+  const edge = tightCrop(net, box(10, 380, 150, 240), 1920, 1080, 510); assert.equal(edge.x, 0);
+  assert.deepEqual(tightCrop([], [], 640, 360), { x: 0, y: 0, w: 640, h: 360 });
 });

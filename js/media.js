@@ -77,6 +77,17 @@ export async function openVideo(video, file) {
   return { w: video.videoWidth, h: video.videoHeight, duration: video.duration, fps };
 }
 
+// Zweites, unsichtbares Bild desselben Videos: Damit rechnet die KI voraus, während das sichtbare läuft.
+export async function openTwin(twin, src) {
+  if (twin.src === src && twin.videoWidth) return;
+  const ready = once(twin, 'loadeddata', 20000);
+  twin.muted = true; twin.src = src; twin.load();
+  try { await ready; } catch { twin.removeAttribute('src'); throw new Error('Live-Anzeige geht mit diesem Video hier nicht. Nimm stattdessen „Video analysieren“.'); }
+  try { await twin.play(); } catch { /* nur zum Aufwecken in Safari */ }
+  twin.pause();
+}
+export const closeTwin = twin => { twin.removeAttribute('src'); twin.load(); };
+
 // Spielt stumm ein paar Bilder ab: misst die Bildrate und weckt den Decoder in Safari auf.
 async function probe(video) {
   const times = [];
